@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f7f4ff">
+<title>December Sleepover Planner</title>
+<style>
+  :root { color-scheme: light; --ink:#29243a; --muted:#777187; --line:#e9e4f0; --purple:#7864b5; --pink:#f7e8f0; --bg:#fbfaff; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:24px 14px 40px; background:linear-gradient(160deg,#f7f4ff,#fff8fb 60%,#f8fbff); color:var(--ink); font-family:ui-rounded,"Segoe UI",system-ui,sans-serif; }
+  main { max-width:620px; margin:0 auto; }
+  header { text-align:center; margin:12px 0 22px; }
+  .eyebrow { color:var(--purple); font-size:.78rem; font-weight:800; letter-spacing:.13em; text-transform:uppercase; }
+  h1 { margin:7px 0 6px; font-size:clamp(2rem,7vw,2.8rem); letter-spacing:-.05em; }
+  header p { margin:0; color:var(--muted); font-size:.98rem; }
+  .panel { background:#fff; border:1px solid var(--line); border-radius:24px; padding:clamp(14px,4vw,24px); box-shadow:0 12px 36px #40305d0d; }
+  .month-row { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:16px; }
+  .month-row h2 { margin:0; font-size:1.25rem; }
+  .live { color:#398365; font-size:.78rem; font-weight:700; white-space:nowrap; }
+  .weekdays,.calendar { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:7px; }
+  .weekdays { margin-bottom:7px; }
+  .weekdays div { text-align:center; color:var(--muted); font-size:.76rem; font-weight:800; padding:5px 0; }
+  .day { min-width:0; min-height:clamp(43px,11vw,66px); border:1px solid var(--line); border-radius:13px; background:#fff; color:var(--ink); font:inherit; font-size:1rem; font-weight:700; position:relative; cursor:pointer; touch-action:manipulation; }
+  .day:active { transform:scale(.97); }
+  .day.empty { visibility:hidden; pointer-events:none; }
+  .day.marked { background:var(--pink); border:2px solid #e6a9c4; color:#a13e70; }
+  .day .x { display:block; font-size:1.55rem; line-height:1; font-weight:900; margin-top:2px; }
+  .day .num { display:block; }
+  .legend { display:flex; justify-content:center; align-items:center; gap:8px; margin:17px 0 4px; color:var(--muted); font-size:.85rem; }
+  .legend-x { display:inline-grid; place-items:center; width:23px; height:23px; border-radius:7px; background:var(--pink); color:#a13e70; font-weight:900; }
+  .hint { margin:14px 0 0; text-align:center; color:var(--muted); font-size:.85rem; line-height:1.45; }
+  .actions { display:flex; gap:10px; margin-top:16px; }
+  .actions button { flex:1; border:0; border-radius:13px; padding:13px 12px; font:inherit; font-weight:800; cursor:pointer; }
+  #share { background:var(--purple); color:white; }
+  #copy { background:#f0edf7; color:var(--ink); }
+  #status { min-height:1.3em; text-align:center; color:var(--muted); font-size:.8rem; margin:12px 0 0; }
+  button:focus-visible { outline:3px solid #b9a9e8; outline-offset:2px; }
+  @media (max-width:380px) { .weekdays,.calendar { gap:4px; } .day { border-radius:10px; } .panel { padding:12px; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="eyebrow">the sleepover committee ✦</div>
+    <h1>December plans</h1>
+    <p>Let's find a day that works for everyone.</p>
+  </header>
+  <section class="panel" aria-label="December 2026 calendar">
+    <div class="month-row">
+      <h2>December 2026</h2>
+      <span class="live" id="connection">● Connecting…</span>
+    </div>
+    <div class="weekdays" aria-hidden="true">
+      <div>Sun</div><div>Mon</div><div>Tue</div><div>Wed</div><div>Thu</div><div>Fri</div><div>Sat</div>
+    </div>
+    <div class="calendar" id="calendar"></div>
+    <div class="legend"><span class="legend-x">X</span> = I can't make this date</div>
+    <p class="hint">Tap a day to add or remove your X. Everyone using this link sees the same calendar.</p>
+    <div class="actions">
+      <button id="share" type="button">Share calendar ↗</button>
+      <button id="copy" type="button">Copy link</button>
+    </div>
+    <p id="status" role="status" aria-live="polite"></p>
+  </section>
+</main>
+
+<script type="module">
+  // Add your Firebase web app settings here before publishing.
+  const firebaseConfig = {
+    apiKey: "PASTE_API_KEY_HERE",
+    authDomain: "PASTE_PROJECT_ID_HERE.firebaseapp.com",
+    databaseURL: "PASTE_DATABASE_URL_HERE",
+    projectId: "PASTE_PROJECT_ID_HERE",
+    appId: "PASTE_APP_ID_HERE"
+  };
+
+  const calendar = document.getElementById("calendar");
+  const connection = document.getElementById("connection");
+  const status = document.getElementById("status");
+  const marks = new Set();
+  let database = null;
+  let marksRef = null;
+  let ready = false;
+
+  function draw() {
+    calendar.replaceChildren();
+    const offset = new Date(2026, 11, 1).getDay();
+    for (let i = 0; i < offset; i++) {
+      const blank = document.createElement("div");
+      blank.className = "day empty";
+      calendar.append(blank);
+    }
+    for (let day = 1; day <= 31; day++) {
+      const key = String(day);
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "day" + (marks.has(key) ? " marked" : "");
+      button.setAttribute("aria-label", `December ${day}${marks.has(key) ? ", unavailable" : ", not marked"}`);
+      button.setAttribute("aria-pressed", marks.has(key) ? "true" : "false");
+      const number = document.createElement("span");
+      number.className = "num";
+      number.textContent = day;
+      button.append(number);
+      if (marks.has(key)) {
+        const x = document.createElement("span");
+        x.className = "x";
+        x.textContent = "×";
+        button.append(x);
+      }
+      button.addEventListener("click", () => toggleDay(key));
+      calendar.append(button);
+    }
+  }
+
+  async function toggleDay(key) {
+    if (!ready || !marksRef) {
+      status.textContent = "The shared calendar is still connecting. Try again in a moment.";
+      return;
+    }
+    const wasMarked = marks.has(key);
+    status.textContent = "Saving…";
+    try {
+      const { ref, set, remove } = await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js");
+      const dayRef = ref(database, `sleepover-december-2026/${key}`);
+      if (wasMarked) await remove(dayRef);
+      else await set(dayRef, true);
+      status.textContent = "";
+    } catch (error) {
+      status.textContent = "Couldn't save that change. Check your connection and try again.";
+      console.error(error);
+    }
+  }
+
+  draw();
+
+  const configured = !firebaseConfig.apiKey.startsWith("PASTE_") &&
+    !firebaseConfig.projectId.startsWith("PASTE_") &&
+    !firebaseConfig.databaseURL.startsWith("PASTE_") &&
+    !firebaseConfig.appId.startsWith("PASTE_");
+
+  if (configured) {
+    try {
+      const [{ initializeApp }, { getDatabase, ref, onValue }, { getAuth, signInAnonymously }] = await Promise.all([
+        import("https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js"),
+        import("https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js"),
+        import("https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js")
+      ]);
+      const app = initializeApp(firebaseConfig);
+      database = getDatabase(app);
+      await signInAnonymously(getAuth(app));
+      marksRef = ref(database, "sleepover-december-2026");
+      onValue(marksRef, snapshot => {
+        marks.clear();
+        const data = snapshot.val() || {};
+        Object.keys(data).forEach(day => { if (data[day] === true) marks.add(day); });
+        ready = true;
+        connection.textContent = "● Live shared";
+        draw();
+      }, error => {
+        connection.textContent = "● Connection issue";
+        status.textContent = "Couldn't load the shared calendar. Check the Firebase setup.";
+        console.error(error);
+      });
+    } catch (error) {
+      connection.textContent = "● Setup needed";
+      status.textContent = "This calendar needs its shared database connected before friends can use it.";
+      console.error(error);
+    }
+  } else {
+    connection.textContent = "● Setup needed";
+    status.textContent = "Add the Firebase settings to turn on live sharing.";
+  }
+
+  async function copyLink() {
+    try {
+      await navigator.clipboard.writeText(location.href);
+      status.textContent = "Link copied! Send it to your friends.";
+    } catch {
+      status.textContent = "Copy wasn't available here. Use your browser's address bar to copy the link.";
+    }
+  }
+  document.getElementById("copy").addEventListener("click", copyLink);
+  document.getElementById("share").addEventListener("click", async () => {
+    if (navigator.share) {
+      try { await navigator.share({ title: "December sleepover planner", text: "Mark the December dates you can't make!", url: location.href }); }
+      catch (error) { if (error.name !== "AbortError") copyLink(); }
+    } else copyLink();
+  });
+</script>
+</body>
+</html>
